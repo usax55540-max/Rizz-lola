@@ -80,7 +80,7 @@ def save_data(d):
         json.dump(d, f)
 
 data = load_data()
-pending = {}   # uid -> {"step": ..., ...} for multi-step owner flows
+pending = {}
 
 def is_owner(uid):
     return data["owner_id"] is not None and uid == data["owner_id"]
@@ -109,12 +109,10 @@ class Builder:
             type=MessageEntity.BLOCKQUOTE, offset=start, length=self.offset - start))
         return self
 
-# ---------- /fee ----------
 def build_fee(amount, fee, total):
     b = Builder()
 
     def line(front, text, back, end="\n\n"):
-        # premium emoji at the start AND at the end of every line, all different
         b.add(EMOJI[front], front).add(" " + text + " ").add(EMOJI[back], back).add(end)
 
     line("premium", style("RIZZ GC FEE"), "welcome")
@@ -148,7 +146,6 @@ async def fee_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text, entities = build_fee(amount, fee, total)
     await update.message.reply_text(text, entities=entities)
 
-# ---------- /start ----------
 async def start_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if data["owner_id"] is None:
@@ -161,7 +158,6 @@ async def start_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     kb = InlineKeyboardMarkup([[InlineKeyboardButton(style("Join Rizz GC"), url=data["join_link"])]])
     await update.message.reply_text(b.text, entities=b.entities, reply_markup=kb)
 
-# ---------- /owner panel ----------
 async def owner_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if not is_owner(uid):
@@ -213,7 +209,6 @@ async def panel_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         else:
             await q.edit_message_text(style("That keyword no longer exists."))
 
-# ---------- Owner text replies (multi-step flows) ----------
 async def owner_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if uid not in pending:
@@ -252,7 +247,6 @@ async def owner_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         del pending[uid]
         await update.message.reply_text(style(f"User {new_admin} is now an admin and can generate QR codes."))
 
-# ---------- Dynamic /keyword <amount> -> generate QR ----------
 async def dynamic_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     text = (update.message.text or "").strip()
     if not text.startswith("/"):
@@ -262,7 +256,7 @@ async def dynamic_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     kw = parts[0].split("@")[0].lower()
     if kw not in data["keywords"]:
-        return   # not a registered keyword, ignore silently
+        return
 
     uid = update.effective_user.id
     if not is_admin(uid):
@@ -301,7 +295,6 @@ async def dynamic_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_photo(photo=bio, caption=b.text, caption_entities=b.entities)
 
-# ---------- Flask keepalive ----------
 web = Flask(__name__)
 
 @web.get("/health")
@@ -311,16 +304,13 @@ def health():
 def run_flask():
     web.run(host="0.0.0.0", port=PORT)
 
-def run_bot():
-    app = ApplicationBuilder().token(BOT_TOKEN).build()
-    app.add_handler(CommandHandler("start", start_cmd))
-    app.add_handler(CommandHandler("owner", owner_cmd))
-    app.add_handler(CommandHandler("fee", fee_cmd))
-    app.add_handler(CallbackQueryHandler(panel_cb, pattern="^panel_|^del_"))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, owner_text))
-    app.add_handler(MessageHandler(filters.COMMAND, dynamic_cmd), group=1)
-    app.run_polling(drop_pending_updates=True, close_loop=False)
+app = ApplicationBuilder().token(BOT_TOKEN).build()
+app.add_handler(CommandHandler("start", start_cmd))
+app.add_handler(CommandHandler("owner", owner_cmd))
+app.add_handler(CommandHandler("fee", fee_cmd))
+app.add_handler(CallbackQueryHandler(panel_cb, pattern="^panel_|^del_"))
+app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, owner_text))
+app.add_handler(MessageHandler(filters.COMMAND, dynamic_cmd), group=1)
 
-if __name__ == "__main__":
-    threading.Thread(target=run_flask, daemon=True).start()
-    run_bot()
+threading.Thread(target=run_flask, daemon=True).start()
+app.run_polling(drop_pending_updates=True, close_loop=False)
